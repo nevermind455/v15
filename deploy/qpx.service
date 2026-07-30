@@ -1,0 +1,56 @@
+[Unit]
+Description=QUANTUM PRIME X trading bot
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=qpx
+Group=qpx
+WorkingDirectory=/opt/quant
+EnvironmentFile=/opt/quant/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/quant/.venv/bin/python -B /opt/quant/main.py --headless
+Restart=on-failure
+# Exit 2 means a permanent operator/configuration problem (invalid settings,
+# missing credentials, or duplicate instance). Do not create a restart loop.
+RestartPreventExitStatus=2
+RestartSec=10
+TimeoutStopSec=45
+TimeoutStopFailureMode=terminate
+KillSignal=SIGTERM
+KillMode=control-group
+SendSIGKILL=yes
+UMask=0077
+LimitNOFILE=8192
+LimitCORE=0
+TasksMax=256
+NoNewPrivileges=true
+RemoveIPC=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectProc=invisible
+ProcSubset=pid
+ProtectSystem=strict
+ReadWritePaths=/opt/quant
+ProtectHome=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

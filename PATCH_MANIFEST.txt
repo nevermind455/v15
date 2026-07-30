@@ -1,0 +1,190 @@
+QUANTUM PRIME X WebSocket and execution upgrade
+Generated: 2026-07-20
+Source archive SHA-256: e2389f1f9f028ea4bb8383fc514b948777df6f4b809e63171c3eaf53f9c21c7d
+
+ADDED
+DEPLOYMENT_PERFORMANCE.md
+UPGRADE_REPORT.md
+benchmarks/benchmark_ws.py
+benchmarks/fault_injection.py
+latency_metrics.py
+soak_runner.py
+test_ws_execution_upgrade.py
+ws_runtime.py
+
+MODIFIED
+.env.example
+VPS_CHECKLIST.md
+config.py
+connectivity_check.py
+data_department.py
+database.py
+dataset_builder.py
+deploy/README_VPS.md
+deploy/install_vps.sh
+deploy/qpx.service
+event_bus.py
+event_recorder.py
+execution_department.py
+global_flow.py
+http_client.py
+live_balance.py
+main.py
+market_discovery_department.py
+quant_department.py
+requirements.txt
+scheduler.py
+test_global_flow.py
+test_quantum_prime_x.py
+test_release_hardening.py
+trade_guard.py
+
+VERIFICATION
+Baseline pytest: 114 passed
+Patched pytest: 150 passed
+Focused WebSocket/execution tests: 36 passed
+compileall: pass
+pyflakes: pass
+Bandit: 0 high, 0 medium, 65 low
+Fault injection: pass; 2000/2000 valid trades accepted
+DRY_RUN lifecycle: pass
+PRAGMA quick_check: ok
+Real signatures/orders/cancellations: 0
+
+VERDICT
+DRY_RUN: PASS
+PAPER_TRADING: CONDITIONAL PASS (supervised soak required)
+SUPERVISED TINY-WALLET LIVE: NOT APPROVED YET
+UNATTENDED LIVE: NO
+
+V15.3 CONCURRENT MARKET PIPELINE
+
+ADDED
+market_pipeline.py
+test_market_pipeline.py
+
+MODIFIED
+.env.example
+README.md
+RELEASE_NOTES_V15.md
+conftest.py
+config.py
+database.py
+execution_department.py
+main.py
+market_discovery_department.py
+scheduler.py
+test_arb_audit.py
+test_quantum_prime_x.py
+
+SAFETY INVARIANTS
+- Standby data is read-only and isolated from active WebSocket/order state.
+- The next identity must be contiguous, fresh, audited, and revalidated.
+- Cold discovery, incomplete startup warmup, or invalid active sample quality
+  blocks normal entry, forced entry, scale-in, and snipe.
+- The next price-to-beat is never guessed before its market opens.
+
+VERIFICATION
+- Full pytest: 234 passed, 1 skipped
+- Dependency-free lifecycle: 121 passed, 0 failed
+- New market-pipeline regression tests: pass
+- compileall: pass
+- SQLite PRAGMA quick_check: ok
+- Real orders/signatures/cancellations: 0
+
+V15.4 SYNCHRONIZATION AUDIT + PIPELINE PATH COVERAGE
+
+ADDED
+test_pipeline_live_paths.py
+
+MODIFIED
+data_department.py   (_parse_pm: synchronization invariant)
+
+DEFECT FIXED
+Within one WebSocket frame, an event that demanded a resync could be followed
+by book snapshots that re-asserted `pm_book_synchronized = True`. `_parse_pm`
+processes every event before returning, and the caller raises the reconnect
+only AFTER `await self._capture_pm_frame(...)`, so the re-asserted flag was
+observable by a decision taken in that window. The V15 contract states an
+unappliable incremental update clears synchronization until a full
+reconnect/resnapshot; it did not hold for intra-frame ordering.
+Fix: synchronization is never asserted while `_pm_resync_required` is set.
+It is restored only by `_reset_pm_book_base()` on the fresh connection.
+Fail-closed: the change can only ever turn synchronization OFF.
+
+VERIFICATION
+- Full pytest: 254 passed, 35 subtests (was 235)
+- Deterministic pre-fix reproduction: resync=True AND synchronized=True
+- Post-fix: resync=True, synchronized=False; clean path still synchronizes
+- Mutation-verified (each new test fails when its invariant is broken):
+    reverted sync fix                         -> 1 failure
+    both standby fetches on one token         -> 2 failures
+    quality contract made unsatisfiable       -> 2 failures
+    quality-score recomputation disabled      -> 1 failure
+    neg_risk bool check removed               -> 1 failure
+- pyflakes: clean; ruff F/E9/B/ASYNC/PLE: clean; compileall: pass
+- DRY_RUN simulated lifecycle: 3 cycles, standby READY -> frozen -> activated
+- Real orders/signatures/cancellations: 0
+
+V15.5 GATE SPLIT + SIMULATION FIDELITY
+
+MODIFIED
+config.py                     new require_synchronized_sample flag
+scheduler.py                  sample gate reads its own flag
+conftest.py / .env.example    both gates named explicitly
+walkforward_v2.py             replay re-derives coverage from the vector
+data_department.py            synthetic book quotes the Brownian bridge
+market_discovery_department.py synthetic markets carry the configured fee
+test_market_pipeline.py       enables the new gate
+test_v15_accuracy.py          replay fixture carries a real feature vector
+
+1. GATE COUPLING (scheduler.py)
+   QPX_REQUIRE_PREPARED_MARKET=0 also disabled the V15 synchronized-sample
+   contract. Two independent safety properties, one switch. Split into
+   QPX_REQUIRE_SYNCHRONIZED_SAMPLE (default 1).
+
+2. REPLAY COVERAGE (walkforward_v2.py)
+   Replay trusted the recorded feature_coverage. It now re-derives coverage
+   from the vector, as production does. required_limits is deliberately NOT
+   re-applied: dataset_builder already drops failing rows at build time, and
+   re-deriving from the current runtime would invalidate historical rows
+   whenever config moves. Severity lower than first reported.
+
+3. SIMULATION FIDELITY (data_department.py)
+   The synthetic book mean-reverted to 0.5 regardless of displacement, selling
+   $0.88 of expected value for $0.53. It now quotes the Brownian-bridge
+   probability, and synthetic markets carry the configured taker fee.
+
+   Same forced-entry config, before vs after:
+     return on stake  +37.50%  ->  +0.69%
+     entry px range   0.41-0.62 -> 0.52-0.99
+     fees paid        $0.00     -> non-zero
+   The $1,935 phantom edge was the venue, not the model.
+
+VERIFICATION
+- Full pytest: 254 passed, 35 subtests
+- pyflakes / compileall: clean
+- DRY_RUN lifecycle: 82 settled trades, clean rotation
+- Real orders/signatures/cancellations: 0
+
+V15.6 HORIZON CALIBRATION TOOL
+
+ADDED
+horizon_brier.py
+
+Settles the early-entry question on recorded data instead of simulated PnL.
+Joins prediction_samples to OFFICIAL settlements, buckets by the production
+horizon_bucket(), and scores the model against the Polymarket prior over
+identical rows. Reports Brier, Brier skill score, and ECE per bucket.
+
+    skill > 0   model beat the crowd -> early entry carries information
+    skill <= 0  model matched the price it paid -> profit there is spread or luck
+
+The 300_180 bucket contains the 280s production planned entry, so its skill
+score is the decision. Official settlements only by default; --include-unofficial
+is audit/smoke-test only. --synchronized-only restricts to V15-valid samples,
+i.e. exactly the population production is allowed to trade.
+
+VERIFICATION
+- pyflakes / compileall: clean; full pytest unaffected
+- Exercised on both the no-data path and a populated DB

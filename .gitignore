@@ -1,0 +1,33 @@
+# Secrets — never commit real credentials
+.env
+
+# Runtime artifacts
+*.db
+*.db-wal
+*.db-shm
+logs/
+*.log
+data/
+models/*.json
+*.parquet
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.mypy_cache/
+.pytest_cache/
+# Local/editor/tooling state
+.claude/
+.codex/
+.agents/
+
+# Backups and generated patch scratch files
+backups/
+*.bak*
+PATCHES.diff
+
+# Local launch shims
+python
