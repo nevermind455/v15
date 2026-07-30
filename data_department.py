@@ -2284,11 +2284,28 @@ class DataDepartment:
             self.feeds.reconnect_base_delay, self.feeds.reconnect_max_delay,
             self.feeds.reconnect_jitter,
             self.feeds.reconnect_recovery_messages)
+        waiting_since_ns: Optional[int] = None
         while self._running:
             if not self._pm_tokens:
                 self.state.set_feed("polymarket", FeedStatus.WAITING)
+                # Parking here is silent, so an operator sees only a permanent
+                # "PM BOOK waiting / CORE 2/3" with nothing in any log to
+                # explain it. Say so once, then hourly, instead of never.
+                now_ns = time.monotonic_ns()
+                if waiting_since_ns is None:
+                    waiting_since_ns = now_ns
+                    log.warning(
+                        "[polymarket] no CLOB token ids yet — book feed is "
+                        "parked and cannot subscribe; it stays WAITING until "
+                        "the scheduler activates a market with both tokens")
+                elif now_ns - waiting_since_ns >= 3_600_000_000_000:
+                    waiting_since_ns = now_ns
+                    log.error(
+                        "[polymarket] still parked with no CLOB token ids "
+                        "after an hour — no book, so no entry is possible")
                 await asyncio.sleep(1.0)
                 continue
+            waiting_since_ns = None
             subscribed = self._pm_tokens          # tokens this connection is bound to
             try:
                 self.state.set_feed("polymarket", FeedStatus.CONNECTING)

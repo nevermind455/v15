@@ -416,6 +416,18 @@ class Scheduler:
         self.execution.schedule_market_prewarm(market)
         if market.up_token_id and market.down_token_id:
             self.data_dept.set_pm_tokens(market.up_token_id, market.down_token_id)
+        else:
+            # Both discovery paths already refuse a market without tokens, so
+            # reaching here means something upstream changed. Falling through
+            # quietly leaves the book feed parked forever with no book, no
+            # price, and no logged cause — fail loudly and drop any stale
+            # subscription rather than streaming the previous market.
+            self.data_dept.clear_pm_tokens()
+            log.error(
+                "[scheduler] %s activated without CLOB token ids "
+                "(up=%r down=%r) — Polymarket book feed cannot subscribe, so "
+                "no entry is possible for this market",
+                market.market_id, market.up_token_id, market.down_token_id)
         self.db.record_market(
             market.market_id, event_id=market.event_id, cycle=market.cycle,
             price_to_beat=market.price_to_beat, up_token_id=market.up_token_id,
